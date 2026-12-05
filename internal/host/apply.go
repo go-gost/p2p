@@ -145,6 +145,32 @@ func resolveQUICSettings(c *p2p.QUICConfig) (quicSettings, error) {
 	return s, nil
 }
 
+// keepaliveWindow is the silence a healthy idle link may show before it is
+// judged dead: one probe per interval is expected, so two intervals is the
+// floor. The existing 3s keepalive -> 6s windows are exactly this rule.
+func keepaliveWindow(interval time.Duration) time.Duration {
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	w := 2 * interval
+	if w < 6*time.Second {
+		w = 6 * time.Second
+	}
+	return w
+}
+
+// applyDirectWatchdog moves the direct underlay's heartbeat and silence
+// window with the active transport's keepalive. The heartbeat doubles as the
+// return-path probe (its answer is what lastHbRecv records), so it follows
+// the keepalive cadence instead of running a second, faster timer.
+func applyDirectWatchdog(interval time.Duration) {
+	if interval <= 0 {
+		interval = 3 * time.Second
+	}
+	directHeartbeatInterval.Store(int64(interval))
+	directUnderlayIdle.Store(int64(keepaliveWindow(interval)))
+}
+
 // applyTimeouts validates and applies the timeouts config to the package-level
 // timing vars. Zero values keep defaults; invalid values are rejected at
 // startup so a misconfiguration fails loudly instead of producing a silently
@@ -205,6 +231,13 @@ func applyTimeouts(t *p2p.TimeoutsConfig) error {
 	smuxKeepAliveInterval.Store(int64(relayInterval))
 	smuxKeepAliveTimeout.Store(int64(relayTimeout))
 	directSmuxKeepAliveInterval, directSmuxKeepAliveTimeout = directInterval, directTimeout
+	// The direct plane rides the relay session, and every silence window has
+	// to cover the keepalive cadence it now runs at: a 3s NOP with a 6s window
+	// is the shipped default, a 10s NOP needs 20s, and so on. QUIC overrides
+	// the direct pair below with its own resolved keepalive.
+	applyDirectWatchdog(relayInterval)
+	relayIdleWindow.Store(int64(keepaliveWindow(relayInterval)))
+	relayLiveWindow.Store(int64(keepaliveWindow(relayInterval)))
 	return nil
 }
 

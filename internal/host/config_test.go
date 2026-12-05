@@ -35,12 +35,18 @@ func TestApplyTimeouts(t *testing.T) {
 	oldBackoff := backoffPeriod.Load()
 	oldI, oldT := smuxKeepAliveInterval.Load(), smuxKeepAliveTimeout.Load()
 	oldDI, oldDT := directSmuxKeepAliveInterval, directSmuxKeepAliveTimeout
+	oldHb, oldIdle := directHeartbeatInterval.Load(), directUnderlayIdle.Load()
+	oldRIW, oldRLW := relayIdleWindow.Load(), relayLiveWindow.Load()
 	t.Cleanup(func() {
 		punchWaitTimeout = oldPunchWait
 		backoffPeriod.Store(oldBackoff)
 		smuxKeepAliveInterval.Store(oldI)
 		smuxKeepAliveTimeout.Store(oldT)
 		directSmuxKeepAliveInterval, directSmuxKeepAliveTimeout = oldDI, oldDT
+		directHeartbeatInterval.Store(oldHb)
+		directUnderlayIdle.Store(oldIdle)
+		relayIdleWindow.Store(oldRIW)
+		relayLiveWindow.Store(oldRLW)
 	})
 
 	// nil and zero values: no-op
@@ -64,6 +70,11 @@ func TestApplyTimeouts(t *testing.T) {
 		Interval: 10 * time.Second, Timeout: 19 * time.Second,
 	}}); err == nil {
 		t.Fatal("smux timeout < 2x interval accepted")
+	}
+	// A rejected block must not move the derived watchdog windows either.
+	if directHeartbeatInterval.Load() != oldHb || directUnderlayIdle.Load() != oldIdle ||
+		relayIdleWindow.Load() != oldRIW || relayLiveWindow.Load() != oldRLW {
+		t.Fatal("a rejected smux block changed the derived windows")
 	}
 	if err := applyTimeouts(&p2p.TimeoutsConfig{DirectSmux: &p2p.SmuxTimeouts{
 		Interval: 5 * time.Second, Timeout: 9 * time.Second,
@@ -93,6 +104,20 @@ func TestApplyTimeouts(t *testing.T) {
 	}
 	if directSmuxKeepAliveInterval != time.Second || directSmuxKeepAliveTimeout != 3*time.Second {
 		t.Fatalf("directSmux=%v/%v", directSmuxKeepAliveInterval, directSmuxKeepAliveTimeout)
+	}
+	// The direct watchdog and both relay windows follow the relay session's
+	// interval, which is the keepalive the direct plane actually rides.
+	if got := time.Duration(directHeartbeatInterval.Load()); got != 5*time.Second {
+		t.Fatalf("direct heartbeat = %v, want 5s", got)
+	}
+	if got := time.Duration(directUnderlayIdle.Load()); got != 10*time.Second {
+		t.Fatalf("direct idle = %v, want 10s", got)
+	}
+	if got := time.Duration(relayIdleWindow.Load()); got != 10*time.Second {
+		t.Fatalf("relay idle window = %v, want 10s", got)
+	}
+	if got := time.Duration(relayLiveWindow.Load()); got != 10*time.Second {
+		t.Fatalf("relay live window = %v, want 10s", got)
 	}
 
 	// A block that names only one field keeps the other's current value.

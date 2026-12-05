@@ -3288,7 +3288,7 @@ func (e *engine) peerRelaySessionEnded(sess *smux.Session, peer derpclient.Publi
 	// and pc.mu is taken under e.mu elsewhere, so the order here is
 	// pair-then-adapter, never the reverse.
 	fresh, ok := e.relayKCPFreshness(peer)
-	pairFresh := ok && time.Since(fresh) <= relayLiveWindow
+	pairFresh := ok && time.Since(fresh) <= time.Duration(relayLiveWindow.Load())
 	// livePeerConn, not peerConn: the creating lookup would resurrect what
 	// the kill just dropped — secureSessionLocked re-creates the e.secure
 	// entry the kill deleted, and the dead-adapter branch logs a "relay
@@ -4098,9 +4098,14 @@ var errRelaySilent = errors.New("derp engine: relay path silent")
 // datagram for a dead session's death to read as "the session's, not the
 // link's". A healthy relay session's smux NOPs cross in both directions every
 // smuxKeepAliveInterval (3s), so a pair quiet past this window is not an idle
-// link but a dead one, and rebuilding smux on it is the 15s-death loop. A
-// var so tests can name the boundary without backdating stamps.
-var relayLiveWindow = 6 * time.Second
+// link but a dead one, and rebuilding smux on it is the 15s-death loop.
+//
+// It follows the configured keepalive (applyTimeouts derives it, and a QUIC
+// build overrides the direct watchdog only), so raising the interval to 10s
+// moves the window to 20s instead of misjudging a healthy idle pair. Atomic
+// because a settings rebuild can apply it while another host's goroutine
+// reads it.
+var relayLiveWindow atomic.Int64
 
 // errRelaySessionStale is what a death report answers when the pair went
 // quiet past relayLiveWindow: the death is reported, the rebuild is stood

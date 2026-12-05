@@ -80,6 +80,10 @@ func New(cfg *p2p.Config, opts ...Option) (*Host, error) {
 		if quicCfg, err = resolveQUICSettings(cfg.QUIC); err != nil {
 			return nil, err
 		}
+		// QUIC's own keepalive is what crosses the direct underlay when the
+		// pair is idle, so the direct heartbeat follows it, not the KCP smux
+		// interval applyTimeouts just applied. Idle is two keepalives.
+		applyDirectWatchdog(quicCfg.KeepAlive)
 	}
 
 	if cfg.Derp != "" {

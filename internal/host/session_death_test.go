@@ -222,7 +222,7 @@ func TestDeathHandlerStandsDownOnStalePair(t *testing.T) {
 	peer := derpclient.PublicKey{44}
 	e, pc, pair := buildRelaySession(t, capture, peer)
 	// Both underlays quiet well past the window: nothing is carrying.
-	old := time.Now().Add(-(relayLiveWindow + time.Minute))
+	old := time.Now().Add(-(time.Duration(relayLiveWindow.Load()) + time.Minute))
 	setPairRecency(pair, old, old)
 
 	pc.mu.Lock()

@@ -125,13 +125,14 @@ const (
 )
 
 // directUnderlayIdle is how long a direct underlay may go without delivering an
-// inbound datagram before it stops being preferred. It is 2x the smux keepalive
-// interval (3s): a healthy but momentarily quiet direct path — an idle smux
-// session still exchanges a keepalive every 3s — survives one missed keepalive,
-// while a genuinely silent socket is demoted within a keepalive period of the
-// second miss. The same bound is the H1 "live direct" predicate (Task 0) and the
-// watchdog's fire threshold (Task 4). It is a var so tests can shorten it; the
-// production default is 6s.
+// inbound datagram before it stops being preferred. It is 2x the active
+// transport's keepalive: a healthy but momentarily quiet direct path — an idle
+// session still exchanges a keepalive every interval — survives one missed
+// keepalive, while a genuinely silent socket is demoted within a keepalive
+// period of the second miss. applyDirectWatchdog derives it (3s smux -> 6s,
+// QUIC 15s -> 30s). The same bound is the H1 "live direct" predicate (Task 0)
+// and the watchdog's fire threshold (Task 4). It is a var so tests can shorten
+// it; the production default is 6s.
 //
 // Atomic for the same reason as resendInterval: the watchdog goroutines read
 // it while a test shortens it, and a test's shorten/restore must not race a
@@ -178,13 +179,13 @@ func init() {
 
 // relayIdleWindow is how long the pair may go without delivering an inbound
 // datagram on either underlay before its idle watchdog reports it. It is 2x
-// the smux keepalive interval (3s): a healthy session's NOPs cross in both
-// directions every 3s, so a pair quiet past this window is not an idle link
-// but a dead one. Relay-only quiet is not enough — a session living on
-// direct sends nothing over relay — so the fire condition is pair silence
+// the configured smux keepalive interval: a healthy session's NOPs cross in
+// both directions every interval, so a pair quiet past this window is not an
+// idle link but a dead one. Relay-only quiet is not enough — a session living
+// on direct sends nothing over relay — so the fire condition is pair silence
 // (the freshest of the two stamps), while silentFor stays relay-measured as
-// the evidence. The same bound is Task 2's relayLiveWindow (a separate var
-// for the death handler's gate — same default, deliberate). It is a var so
+// the evidence. The same bound is Task 2's relayLiveWindow (a separate var for
+// the death handler's gate; applyTimeouts keeps both in step). It is a var so
 // tests can shorten it; the production default is 6s. Atomic, in nanos: the
 // watchdog goroutines read it while a test shortens it, and a test's
 // shorten/restore must not race a pair that outlived the test.
@@ -200,6 +201,7 @@ var relayIdleTick atomic.Int64
 func init() {
 	relayIdleWindow.Store(int64(6 * time.Second))
 	relayIdleTick.Store(int64(time.Second))
+	relayLiveWindow.Store(int64(6 * time.Second))
 }
 
 // newRelayKCPPair builds the pair-level KCP holder for peer: the KCP session

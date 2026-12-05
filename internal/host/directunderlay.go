@@ -26,9 +26,11 @@ const directUnderlayReadTimeout = time.Second
 
 // directHeartbeatInterval is how long a direct underlay may go without
 // delivering an inbound datagram before the pump proves it with a heartbeat.
-// It must stay below directUnderlayIdle so a live path answers before the
-// idle watchdog judges it; tests may shrink both together (see
-// directUnderlayIdle's test precedent).
+// applyDirectWatchdog sets it to the active transport's keepalive (3s KCP
+// default, 15s QUIC); it is not a fixed 3s. It must stay below
+// directUnderlayIdle so a live path answers before the idle watchdog judges
+// it; tests may shrink both together (see directUnderlayIdle's test
+// precedent).
 //
 // Atomic for the same reason as resendInterval: the pair's pump reads it
 // while a test shortens it.
